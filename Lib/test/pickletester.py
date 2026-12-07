@@ -4794,6 +4794,57 @@ class AbstractPickleTests:
                     expected = "changed size during iteration"
                     self.assertIn(expected, str(e))
 
+    @threading_helper.requires_working_threading()
+    def test_dict_refilled_during_pickling(self):
+        # A value of the dict empties the dict and refills it with the same
+        # number of new items while it is pickled, directly or from another
+        # thread.  The remaining items are no longer where the pickler would
+        # look for them, and the size of the dict did not change.
+        def check(n, in_thread):
+            d = {i: i for i in range(3 * n)}
+            for i in range(2 * n):
+                del d[i]
+            refilled = []
+            in_time = []
+
+            def refill():
+                d.clear()
+                d.update({-1 - i: i for i in range(n)})
+                refilled.append(True)
+
+            class Refill:
+                def __reduce__(self):
+                    if in_thread:
+                        t = threading.Thread(target=refill)
+                        threads.append(t)
+                        t.start()
+                        t.join(support.SHORT_TIMEOUT)
+                    else:
+                        refill()
+                    in_time.append(bool(refilled))
+                    return (int, (0,))
+
+            # The last item of the first batch of 1000 items.
+            d[list(d)[999]] = Refill()
+            threads = []
+            try:
+                self.dumps(d, proto)
+            except RuntimeError as e:
+                self.assertIn("changed size during iteration", str(e))
+            finally:
+                for t in threads:
+                    threading_helper.join_thread(t)
+            if in_time != [True]:
+                self.skipTest("the dict was not refilled while it was pickled")
+
+        # n == 1001 must come first: without the fix the C pickler crashes on
+        # it, while n == 2001 would make it write MARK SETITEMS forever.
+        for n in (1001, 2001):
+            for in_thread in (False, True):
+                for proto in protocols:
+                    with self.subTest(n=n, in_thread=in_thread, proto=proto):
+                        check(n, in_thread)
+
     def fast_save_enter(self, create_data, minprotocol=0):
         # gh-146059: Check that fast_save_leave() is called when
         # fast_save_enter() is called.

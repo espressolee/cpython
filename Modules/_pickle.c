@@ -3585,14 +3585,22 @@ batch_dict_exact_impl(PickleState *state, PicklerObject *self, PyObject *obj)
     assert(obj != NULL && PyDict_CheckExact(obj));
     assert(self->proto > 0);
 
+    /* save() can run arbitrary code, and in the free-threaded build it can
+       suspend the critical section held by batch_dict_exact().  The dict
+       can therefore be changed between two calls of PyDict_Next(), or even
+       emptied after save_dict() checked that it is not empty. */
     dict_size = PyDict_GET_SIZE(obj);
-    assert(dict_size);
+    if (dict_size == 0) {
+        return 0;
+    }
 
     /* Write in batches of BATCHSIZE. */
     Py_ssize_t total = 0;
     do {
         if (dict_size - total == 1) {
-            PyDict_Next(obj, &ppos, &key, &value);
+            if (!PyDict_Next(obj, &ppos, &key, &value)) {
+                goto changed;
+            }
             Py_INCREF(key);
             Py_INCREF(value);
             if (save(state, self, key, 0) < 0) {
@@ -3630,15 +3638,20 @@ batch_dict_exact_impl(PickleState *state, PicklerObject *self, PyObject *obj)
         }
         if (_Pickler_Write(self, &setitems_op, 1) < 0)
             return -1;
-        if (PyDict_GET_SIZE(obj) != dict_size) {
-            PyErr_Format(
-                PyExc_RuntimeError,
-                "dictionary changed size during iteration");
-            return -1;
+        /* If PyDict_Next() ran out of items before dict_size items were
+           saved, the dict was changed, even if its size is the same. */
+        if (PyDict_GET_SIZE(obj) != dict_size ||
+            (i < BATCHSIZE && total < dict_size))
+        {
+            goto changed;
         }
 
     } while (total < dict_size);
     return 0;
+changed:
+    PyErr_SetString(PyExc_RuntimeError,
+                    "dictionary changed size during iteration");
+    return -1;
 error:
     Py_XDECREF(key);
     Py_XDECREF(value);

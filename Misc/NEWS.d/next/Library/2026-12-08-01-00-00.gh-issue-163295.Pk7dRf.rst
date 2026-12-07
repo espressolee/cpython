@@ -1,0 +1,5 @@
+Fix a crash in the C implementation of :mod:`pickle` when a :class:`dict` is
+emptied and refilled with the same number of items while it is being
+pickled, for example by the ``__reduce__()`` method of one of its values or
+by another thread in the :term:`free-threaded build`. A :exc:`RuntimeError`
+is now raised instead.
