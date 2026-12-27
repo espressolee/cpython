@@ -1,0 +1,5 @@
+Fix :func:`itertools.product`, :func:`itertools.combinations`,
+:func:`itertools.combinations_with_replacement` and
+:func:`itertools.permutations` returning tuples that hold a container but are
+not tracked by the garbage collector. Reference cycles through such a tuple
+were never collected.

@@ -1427,6 +1427,24 @@ class TestBasicOps(unittest.TestCase):
         self.assertTrue(gc.is_tracked(next(it)))
 
     @support.cpython_only
+    def test_copied_result_gc(self):
+        # gh-164634: If the previous result is still referenced, next() copies
+        # it.  Make sure the copy is tracked if a GC object is put in.
+        for it in (
+            combinations([None, []], 1),
+            combinations_with_replacement([None, []], 1),
+            permutations([None, []], 1),
+            product([None, []]),
+            # The second index rolls over, back to the list.
+            product([None, None], [[], None]),
+        ):
+            with self.subTest(it=it):
+                results = [result for result in list(it) if [] in result]
+                self.assertTrue(results)
+                for result in results:
+                    self.assertTrue(gc.is_tracked(result))
+
+    @support.cpython_only
     def test_zip_longest_result_gc(self):
         # Ditto for zip_longest.
         it = zip_longest([[]])

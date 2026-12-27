@@ -2141,6 +2141,19 @@ static PyType_Spec chain_spec = {
 };
 
 
+/* product(), combinations(), combinations_with_replacement() and
+   permutations() copy the previous result with PyTuple_FromArray() if it is
+   still referenced.  The copy is untracked if none of its items is of a GC
+   type, so it must be tracked when such an item is put in. */
+static inline void
+maybe_track_result(PyObject *result, PyObject *elem)
+{
+    if (_PyType_IS_GC(Py_TYPE(elem)) && !_PyObject_GC_IS_TRACKED(result)) {
+        _PyObject_GC_TRACK(result);
+    }
+}
+
+
 /* product object ************************************************************/
 
 struct productobject {
@@ -2338,6 +2351,7 @@ product_next_impl(productobject *self)
                 Py_INCREF(elem);
                 oldelem = PyTuple_GET_ITEM(result, i);
                 PyTuple_SET_ITEM(result, i, elem);
+                maybe_track_result(result, elem);
                 Py_DECREF(oldelem);
             } else {
                 /* No rollover. Just increment and stop here. */
@@ -2345,6 +2359,7 @@ product_next_impl(productobject *self)
                 Py_INCREF(elem);
                 oldelem = PyTuple_GET_ITEM(result, i);
                 PyTuple_SET_ITEM(result, i, elem);
+                maybe_track_result(result, elem);
                 Py_DECREF(oldelem);
                 break;
             }
@@ -2587,6 +2602,7 @@ combinations_next_impl(combinationsobject *self)
             Py_INCREF(elem);
             oldelem = PyTuple_GET_ITEM(result, i);
             PyTuple_SET_ITEM(result, i, elem);
+            maybe_track_result(result, elem);
             Py_DECREF(oldelem);
         }
     }
@@ -2831,6 +2847,7 @@ cwr_next_impl(cwrobject *self)
             Py_INCREF(elem);
             oldelem = PyTuple_GET_ITEM(result, i);
             PyTuple_SET_ITEM(result, i, elem);
+            maybe_track_result(result, elem);
             Py_DECREF(oldelem);
         }
     }
@@ -3103,6 +3120,7 @@ permutations_next_impl(permutationsobject *self)
                     Py_INCREF(elem);
                     oldelem = PyTuple_GET_ITEM(result, k);
                     PyTuple_SET_ITEM(result, k, elem);
+                    maybe_track_result(result, elem);
                     Py_DECREF(oldelem);
                 }
                 break;
